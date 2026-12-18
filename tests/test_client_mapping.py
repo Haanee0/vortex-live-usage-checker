@@ -183,14 +183,13 @@ class ClientMappingTests(unittest.TestCase):
     def test_wrong_customer_cannot_update_mapping(self):
         self.create_mapping()
 
-        updated = self.store.update_mapping(
-            customer_id="customer-2",
-            subscription_id="sub-1",
-            panel_id="panel-2",
-            client_identifier="another-client",
-        )
-
-        self.assertFalse(updated)
+        with self.assertRaises(ClientMappingError):
+            self.store.update_mapping(
+                customer_id="customer-2",
+                subscription_id="sub-1",
+                panel_id="panel-2",
+                client_identifier="another-client",
+            )
 
     def test_delete_mapping(self):
         self.create_mapping()
@@ -244,4 +243,4 @@ class ClientMappingTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-  
+    
