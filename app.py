@@ -8,6 +8,7 @@ from config import Config
 from api.usage import usage_bp
 from api.subscription import subscription_bp
 from api.access import access_bp
+from api.panel import panel_bp
 
 
 def create_app():
@@ -36,10 +37,11 @@ def create_app():
 
     os.makedirs("database", exist_ok=True)
 
-    # Register application blueprints.
+    # Register VORTEX API blueprints.
     app.register_blueprint(usage_bp)
     app.register_blueprint(subscription_bp)
     app.register_blueprint(access_bp)
+    app.register_blueprint(panel_bp)
 
     @app.route("/")
     def dashboard():
