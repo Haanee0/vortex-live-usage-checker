@@ -1,35 +1,58 @@
-from flask import Flask, render_template, jsonify
-from config import Config
+
 import os
+from dotenv import load_dotenv
 
-app = Flask(__name__)
-app.config.from_object(Config)
-
-
-@app.route("/")
-def dashboard():
-    return render_template("dashboard.html")
+load_dotenv()
 
 
-@app.route("/api/health")
-def health():
-    return jsonify({
-        "status": "ok",
-        "application": app.config["APP_NAME"],
-        "message": "VORTEX backend is running"
-    })
+class Config:
 
+    APP_NAME = os.getenv(
+        "APP_NAME",
+        "VORTEX VPN LIVE USAGE CHECKER"
+    )
 
-@app.route("/api/config")
-def public_config():
-    return jsonify({
-        "app_name": app.config["APP_NAME"],
-        "refresh_interval": app.config["REFRESH_INTERVAL"],
-        "history_hours": app.config["HISTORY_HOURS"],
-        "telegram_contact": app.config["TELEGRAM_CONTACT"]
-    })
+    SECRET_KEY = os.getenv("SECRET_KEY", "")
 
+    DATABASE_PATH = os.getenv(
+        "DATABASE_PATH",
+        "database/vortex_usage.db"
+    )
 
-if __name__ == "__main__":
-    os.makedirs("database", exist_ok=True)
-    app.run(host="127.0.0.1", port=5000, debug=False)
+    # Optional default panel configuration.
+    # Customer-specific panels must be stored securely
+    # using the application's encrypted credential storage.
+    XUI_BASE_URL = os.getenv("XUI_BASE_URL", "")
+    XUI_USERNAME = os.getenv("XUI_USERNAME", "")
+    XUI_PASSWORD = os.getenv("XUI_PASSWORD", "")
+    XUI_INBOUND_ID = os.getenv("XUI_INBOUND_ID", "")
+
+    TELEGRAM_CONTACT = os.getenv(
+        "TELEGRAM_CONTACT",
+        "@VORTEX_VPN_AD"
+    )
+
+    REFRESH_INTERVAL = 3
+    HISTORY_HOURS = 24
+
+    REQUEST_TIMEOUT = int(
+        os.getenv("REQUEST_TIMEOUT", "15")
+    )
+
+    MAX_SUBSCRIPTION_SIZE = int(
+        os.getenv("MAX_SUBSCRIPTION_SIZE", "1048576")
+    )
+
+    MAX_CONFIGS_PER_SUBSCRIPTION = int(
+        os.getenv("MAX_CONFIGS_PER_SUBSCRIPTION", "100")
+    )
+
+    DEBUG = os.getenv("DEBUG", "false").lower() == "true"
+
+    @staticmethod
+    def validate_production():
+        if not Config.SECRET_KEY or Config.SECRET_KEY == "development-only-change-this":
+            raise RuntimeError(
+                "Set a strong SECRET_KEY in production .env"
+            )
+            
