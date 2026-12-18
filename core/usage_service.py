@@ -1,6 +1,4 @@
 
-import time
-
 from datetime import datetime, timezone
 
 from config import Config
@@ -8,6 +6,8 @@ from config import Config
 from core.access_tokens import access_token_store
 from core.subscription_store import subscription_store
 from core.panel_store import panel_store
+from core.client_mapping import client_mapping_store
+
 from core.xui_api import XUIClient
 from core.xui_adapters import (
     adapter_registry,
@@ -15,6 +15,7 @@ from core.xui_adapters import (
     UnsupportedXUIVersion,
     XUIAdapterDetectionError,
 )
+
 from core.live_monitor import live_monitor
 from core.traffic_history import traffic_history
 
@@ -35,25 +36,12 @@ class UsageService:
     """
     VORTEX passwordless live usage service.
 
-    Security rules:
-    - Access token determines the customer.
-    - Subscription ownership is verified server-side.
-    - Panel ownership is verified server-side.
-    - Client identifiers must come from a trusted resolver.
-    - No fake traffic data is generated.
-
-    client_resolver must be a trusted server-side function:
-
-        client_resolver(subscription, customer_id)
-
-    It must return:
-
-        {
-            "panel_id": "...",
-            "client_identifier": "..."
-        }
-
-    Never build this mapping from untrusted request parameters.
+    Security:
+    - Access token determines customer identity.
+    - Subscription ownership is verified.
+    - Panel ownership is verified.
+    - Client mapping comes from trusted server storage.
+    - Only real panel traffic counters are used.
     """
 
     def __init__(
@@ -84,8 +72,14 @@ class UsageService:
         self.monitor = monitor or live_monitor
         self.history = history or traffic_history
 
-        self.client_resolver = client_resolver
-        self.client_factory = client_factory or XUIClient
+        self.client_resolver = (
+            client_resolver
+            or client_mapping_store.resolve_client
+        )
+
+        self.client_factory = (
+            client_factory or XUIClient
+        )
 
     @staticmethod
     def _now():
@@ -123,15 +117,20 @@ class UsageService:
 
         return {
             "panel_id": panel_id.strip(),
-            "client_identifier": client_identifier.strip()
+            "client_identifier": client_identifier.strip(),
         }
 
     def _resolve_customer_resource(self, token):
-        """
-        Resolve bearer token and verify subscription ownership.
-        """
+        """Validate token and verify its subscription ownership."""
 
-        token_data = self.access_tokens.resolve_token(token)
+        if not isinstance(token, str) or not token:
+            raise UsageAccessDenied(
+                "Invalid or unavailable access link"
+            )
+
+        token_data = self.access_tokens.resolve_token(
+            token
+        )
 
         if token_data is None:
             raise UsageAccessDenied(
@@ -143,7 +142,7 @@ class UsageService:
 
         subscription = self.subscriptions.get_subscription(
             subscription_id,
-            customer_id
+            customer_id,
         )
 
         if subscription is None:
@@ -166,28 +165,21 @@ class UsageService:
     def _resolve_panel_and_client(
         self,
         subscription,
-        customer_id
+        customer_id,
     ):
-        """
-        Obtain panel and client identifiers from trusted storage.
-
-        This mapping must be implemented by the application
-        after subscription-to-client ownership is stored.
-        """
+        """Resolve the trusted panel/client mapping."""
 
         if not callable(self.client_resolver):
             raise UsageServiceError(
-                "Server-side subscription client mapping "
-                "is not configured"
+                "Subscription client mapping is not configured"
             )
 
         try:
             mapping = self.client_resolver(
                 subscription,
-                customer_id
+                customer_id,
             )
-        except UsageServiceError:
-            raise
+
         except Exception as exc:
             raise UsageServiceError(
                 "Unable to resolve subscription client"
@@ -196,9 +188,11 @@ class UsageService:
         return self._validate_mapping(mapping)
 
     def _get_panel(self, panel_id, customer_id):
+        """Retrieve a panel only if it belongs to this customer."""
+
         panel = self.panels.get_panel(
             panel_id,
-            customer_id
+            customer_id,
         )
 
         if panel is None:
@@ -211,11 +205,9 @@ class UsageService:
     def _fetch_traffic(
         self,
         panel,
-        client_identifier
+        client_identifier,
     ):
-        """
-        Connect using a registered adapter and fetch real counters.
-        """
+        """Fetch verified cumulative counters from 3X-UI."""
 
         client = None
 
@@ -229,10 +221,20 @@ class UsageService:
             )
 
             detection = self.registry.detect(client)
-            adapter = detection["adapter"]
 
-            # XUIClient performs its own version detection
-            # and authenticates using the selected adapter.
+            if not isinstance(detection, dict):
+                raise UsageConnectionError(
+                    "Invalid 3X-UI adapter detection result"
+                )
+
+            adapter = detection.get("adapter")
+
+            if adapter is None:
+                raise UsageConnectionError(
+                    "No compatible 3X-UI adapter found"
+                )
+
+            # Authenticate using the detected adapter.
             client.login(adapter)
 
             if not client.authenticated:
@@ -242,16 +244,29 @@ class UsageService:
 
             traffic = adapter.get_client_traffic(
                 client,
-                client_identifier
+                client_identifier,
             )
 
-            traffic = adapter.validate_traffic(traffic)
+            traffic = adapter.validate_traffic(
+                traffic
+            )
+
+            if not isinstance(traffic, dict):
+                raise UsageConnectionError(
+                    "Invalid traffic counter response"
+                )
 
             return {
                 "upload": traffic["upload"],
                 "download": traffic["download"],
-                "panel_version": str(detection["version"]),
-                "adapter": adapter.name,
+                "panel_version": str(
+                    client.version or detection.get("version", "unknown")
+                ),
+                "adapter": getattr(
+                    adapter,
+                    "name",
+                    adapter.__class__.__name__,
+                ),
             }
 
         except (
@@ -280,11 +295,7 @@ class UsageService:
                 client.close()
 
     def get_live_usage(self, token):
-        """
-        Get current usage for a valid direct-access token.
-
-        All ownership decisions are made server-side.
-        """
+        """Return live usage for a valid direct-access token."""
 
         token_data, subscription = (
             self._resolve_customer_resource(token)
@@ -294,17 +305,17 @@ class UsageService:
 
         mapping = self._resolve_panel_and_client(
             subscription,
-            customer_id
+            customer_id,
         )
 
         panel = self._get_panel(
             mapping["panel_id"],
-            customer_id
+            customer_id,
         )
 
         traffic = self._fetch_traffic(
             panel,
-            mapping["client_identifier"]
+            mapping["client_identifier"],
         )
 
         now = self._now()
@@ -316,30 +327,49 @@ class UsageService:
             f"{mapping['client_identifier']}"
         )
 
-        # Calculate speeds from real counter differences.
+        # Calculate speed using real cumulative counter differences.
         self.monitor.update(
             monitor_key,
             upload_bytes=traffic["upload"],
             download_bytes=traffic["download"],
-            timestamp=timestamp
+            timestamp=timestamp,
         )
 
-        # Persist the latest verified counters and speeds.
-        live_data = self.monitor.get_latest(monitor_key)
+        live_data = self.monitor.get_latest(
+            monitor_key
+        )
 
         if not isinstance(live_data, dict):
             raise UsageServiceError(
                 "Unable to calculate live traffic speeds"
             )
 
+        # LiveMonitor returns speed details as dictionaries.
+        upload_speed_data = live_data.get(
+            "upload_speed",
+            {},
+        )
+
+        download_speed_data = live_data.get(
+            "download_speed",
+            {},
+        )
+
         upload_speed = float(
-            live_data.get("upload_speed", 0)
+            upload_speed_data.get(
+                "bytes_per_second",
+                0,
+            )
         )
 
         download_speed = float(
-            live_data.get("download_speed", 0)
+            download_speed_data.get(
+                "bytes_per_second",
+                0,
+            )
         )
 
+        # Save verified traffic history.
         self.history.add_record(
             customer_id=customer_id,
             panel_id=mapping["panel_id"],
@@ -358,15 +388,26 @@ class UsageService:
         return {
             "status": "success",
             "timestamp": now.isoformat(),
+
             "usage": {
                 "upload_bytes": traffic["upload"],
                 "download_bytes": traffic["download"],
                 "total_used_bytes": total_used,
             },
+
             "speed": {
                 "upload_bytes_per_second": upload_speed,
                 "download_bytes_per_second": download_speed,
+                "upload_mbps": round(
+                    upload_speed * 8 / 1_000_000,
+                    3,
+                ),
+                "download_mbps": round(
+                    download_speed * 8 / 1_000_000,
+                    3,
+                ),
             },
+
             "panel": {
                 "version": traffic["panel_version"],
                 "adapter": traffic["adapter"],
@@ -377,11 +418,9 @@ class UsageService:
     def get_usage_history(
         self,
         token,
-        hours=24
+        hours=24,
     ):
-        """
-        Retrieve history for the resource associated with the token.
-        """
+        """Return customer-isolated traffic history."""
 
         if (
             isinstance(hours, bool)
@@ -400,13 +439,13 @@ class UsageService:
 
         mapping = self._resolve_panel_and_client(
             subscription,
-            customer_id
+            customer_id,
         )
 
-        # Verify that the panel belongs to this customer.
+        # Verify panel ownership before reading history.
         self._get_panel(
             mapping["panel_id"],
-            customer_id
+            customer_id,
         )
 
         records = self.history.get_history(
@@ -423,12 +462,6 @@ class UsageService:
         }
 
 
-# Shared service instance.
-# The trusted client resolver will be connected later.
+# Shared VORTEX usage service.
 usage_service = UsageService()
-from core.client_mapping import client_mapping_store
-
-usage_service = UsageService(
-    client_resolver=client_mapping_store.resolve_client
-)
-      
+        
