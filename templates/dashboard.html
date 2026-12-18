@@ -1,0 +1,391 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#080a10">
+
+    <title>VORTEX VPN | LIVE USAGE CHECKER</title>
+
+    <link rel="icon"
+          type="image/png"
+          href="{{ url_for('static', filename='images/vortex-logo.png') }}">
+
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap"
+          rel="stylesheet">
+</head>
+
+<body>
+
+<div class="background-effects">
+    <div class="glow glow-red"></div>
+    <div class="glow glow-green"></div>
+    <div class="grid-overlay"></div>
+</div>
+
+<div class="app">
+
+    <!-- HEADER -->
+    <header class="topbar">
+
+        <div class="brand">
+
+            <div class="brand-logo">
+                <img
+                    src="{{ url_for('static', filename='images/vortex-logo.png') }}"
+                    alt="VORTEX VPN Logo"
+                    onerror="this.style.display='none'; this.nextElementSibling.style.display='grid';"
+                >
+                <span class="logo-fallback">V</span>
+            </div>
+
+            <div class="brand-text">
+                <h2>VORTEX <span>VPN</span></h2>
+                <p>ULTIMATE PRO</p>
+            </div>
+
+        </div>
+
+        <div class="system-status">
+            <span class="pulse-dot"></span>
+            SYSTEM ONLINE
+        </div>
+
+    </header>
+
+
+    <!-- MAIN -->
+    <main class="main-content">
+
+        <!-- HERO -->
+        <section class="hero">
+
+            <div class="hero-content">
+                <span class="eyebrow">NEXT GENERATION VPN MONITORING</span>
+
+                <h1>
+                    LIVE USAGE
+                    <span>CHECKER</span>
+                </h1>
+
+                <p>
+                    Monitor your VPN connection,
+                    bandwidth and subscription in real time.
+                </p>
+            </div>
+
+            <div class="hero-animation">
+                <div class="orbit orbit-one"></div>
+                <div class="orbit orbit-two"></div>
+                <div class="orbit-center">V</div>
+            </div>
+
+        </section>
+
+
+        <!-- CONNECTION -->
+        <section class="panel connection-panel">
+
+            <div class="section-title">
+                <div>
+                    <span class="section-label">01 / CONNECTION</span>
+                    <h2>Connect Subscription</h2>
+                </div>
+
+                <span class="connection-indicator">
+                    <span class="pulse-dot"></span>
+                    READY
+                </span>
+            </div>
+
+            <form id="subscription-form">
+
+                <label for="subscription-url">
+                    3X-UI SUBSCRIPTION URL
+                </label>
+
+                <div class="input-group">
+
+                    <input
+                        type="url"
+                        id="subscription-url"
+                        placeholder="Paste your subscription URL"
+                        autocomplete="off"
+                        required
+                    >
+
+                    <button type="submit" id="connect-button">
+                        CONNECT
+                    </button>
+
+                </div>
+
+            </form>
+
+            <p id="connection-message" role="status">
+                Your subscription information is private.
+            </p>
+
+        </section>
+
+
+        <!-- LIVE STATUS -->
+        <section class="live-heading">
+
+            <div>
+                <span class="section-label">02 / LIVE MONITORING</span>
+                <h2>Network Performance</h2>
+            </div>
+
+            <div class="live-badge">
+                <span class="pulse-dot"></span>
+                LIVE
+            </div>
+
+        </section>
+
+
+        <!-- SPEED GAUGES -->
+        <section class="speed-grid">
+
+            <article class="panel speed-card download-card">
+
+                <div class="card-heading">
+                    <span>DOWNLOAD SPEED</span>
+                    <span class="traffic-icon red-icon">↓</span>
+                </div>
+
+                <div class="speed-gauge download-gauge">
+                    <div class="gauge-inner">
+                        <strong id="download-speed">--</strong>
+                        <span>Mbps</span>
+                    </div>
+                </div>
+
+                <p class="gauge-caption">RECEIVING DATA</p>
+
+            </article>
+
+
+            <article class="panel speed-card upload-card">
+
+                <div class="card-heading">
+                    <span>UPLOAD SPEED</span>
+                    <span class="traffic-icon green-icon">↑</span>
+                </div>
+
+                <div class="speed-gauge upload-gauge">
+                    <div class="gauge-inner">
+                        <strong id="upload-speed">--</strong>
+                        <span>Mbps</span>
+                    </div>
+                </div>
+
+                <p class="gauge-caption">SENDING DATA</p>
+
+            </article>
+
+        </section>
+
+
+        <!-- TOTAL TRAFFIC -->
+        <section class="traffic-grid">
+
+            <article class="panel traffic-card">
+                <span class="traffic-icon red-icon">↓</span>
+                <p>TOTAL DOWNLOADED</p>
+                <h2 id="total-download">-- GB</h2>
+            </article>
+
+            <article class="panel traffic-card">
+                <span class="traffic-icon green-icon">↑</span>
+                <p>TOTAL UPLOADED</p>
+                <h2 id="total-upload">-- GB</h2>
+            </article>
+
+        </section>
+
+
+        <!-- PACKAGE USAGE -->
+        <section class="panel usage-panel">
+
+            <div class="section-title">
+                <div>
+                    <span class="section-label">03 / BANDWIDTH</span>
+                    <h2>Package Usage</h2>
+                </div>
+
+                <strong id="usage-percent" class="usage-percent">
+                    --%
+                </strong>
+            </div>
+
+            <div class="progress-track">
+                <div id="usage-progress" class="progress-fill"></div>
+            </div>
+
+            <div class="usage-details">
+
+                <div>
+                    <span>USED DATA</span>
+                    <strong id="used-data">-- GB</strong>
+                </div>
+
+                <div>
+                    <span>REMAINING</span>
+                    <strong id="remaining-data">-- GB</strong>
+                </div>
+
+                <div>
+                    <span>PACKAGE LIMIT</span>
+                    <strong id="package-limit">--</strong>
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- TRAFFIC HISTORY -->
+        <section class="panel history-panel">
+
+            <div class="section-title">
+                <div>
+                    <span class="section-label">04 / ANALYTICS</span>
+                    <h2>Traffic History</h2>
+                </div>
+
+                <span class="history-period">LAST 24 HOURS</span>
+            </div>
+
+            <div id="traffic-chart" class="chart-container">
+                <div class="chart-empty">
+                    <span class="chart-symbol">〰</span>
+                    <p>Waiting for real traffic data...</p>
+                </div>
+            </div>
+
+        </section>
+
+
+        <!-- SUBSCRIPTION DETAILS -->
+        <section class="panel subscription-panel">
+
+            <div class="section-title">
+                <div>
+                    <span class="section-label">05 / ACCOUNT</span>
+                    <h2>Subscription Details</h2>
+                </div>
+            </div>
+
+            <div class="info-grid">
+
+                <div class="info-item">
+                    <span>CONNECTION STATUS</span>
+                    <strong id="subscription-status">
+                        Not connected
+                    </strong>
+                </div>
+
+                <div class="info-item">
+                    <span>EXPIRY DATE</span>
+                    <strong id="expiry-date">--</strong>
+                </div>
+
+                <div class="info-item">
+                    <span>DAYS REMAINING</span>
+                    <strong id="days-remaining">--</strong>
+                </div>
+
+                <div class="info-item">
+                    <span>SERVER LOCATION</span>
+                    <strong id="server-location">--</strong>
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- CONFIGURATION -->
+        <section class="panel config-panel">
+
+            <div class="section-title">
+                <div>
+                    <span class="section-label">06 / CONFIGURATION</span>
+                    <h2>My Configurations</h2>
+                </div>
+            </div>
+
+            <div id="config-list">
+                <p>No configurations loaded.</p>
+            </div>
+
+            <div class="config-actions">
+
+                <button type="button" id="copy-config" disabled>
+                    COPY CONFIG
+                </button>
+
+                <button type="button" id="download-config" disabled>
+                    DOWNLOAD CONFIG
+                </button>
+
+            </div>
+
+            <p id="config-message">
+                Connect your subscription to view your assigned configs.
+            </p>
+
+        </section>
+
+
+        <!-- SUPPORT -->
+        <section class="panel support-panel">
+
+            <div>
+                <span class="section-label">VORTEX SUPPORT</span>
+                <h2>Need Assistance?</h2>
+                <p>Contact our support team for help.</p>
+            </div>
+
+            <a href="https://t.me/VORTEX_VPN_AD"
+               target="_blank"
+               rel="noopener noreferrer">
+                CONTACT SUPPORT
+            </a>
+
+        </section>
+
+    </main>
+
+
+    <!-- FOOTER -->
+    <footer class="footer">
+
+        <div class="footer-logo">
+            VORTEX <span>VPN</span>
+        </div>
+
+        <p>LIVE USAGE CHECKER – ULTIMATE PRO</p>
+
+        <p>© 2026 VORTEX VPN. All rights reserved.</p>
+
+    </footer>
+
+</div>
+
+
+<script src="{{ url_for('static', filename='js/dashboard.js') }}"
+        defer></script>
+
+</body>
+  </html>
+  
