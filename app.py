@@ -7,6 +7,7 @@ from config import Config
 
 from api.usage import usage_bp
 from api.subscription import subscription_bp
+from api.access import access_bp
 
 
 def create_app():
@@ -14,18 +15,19 @@ def create_app():
 
     app.config.from_object(Config)
 
-    # Production must use a strong secret from .env.
-    app_env = os.getenv("APP_ENV", "development").lower()
+    app_env = os.getenv(
+        "APP_ENV",
+        "development"
+    ).lower()
 
     if app_env == "production":
         Config.validate_production()
+
     elif not app.config.get("SECRET_KEY"):
         app.config["SECRET_KEY"] = os.urandom(32)
 
-    # Request size protection.
     app.config["MAX_CONTENT_LENGTH"] = 1024 * 1024
 
-    # Secure session cookie settings.
     app.config["SESSION_COOKIE_HTTPONLY"] = True
     app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
     app.config["SESSION_COOKIE_SECURE"] = (
@@ -34,9 +36,10 @@ def create_app():
 
     os.makedirs("database", exist_ok=True)
 
-    # Register API blueprints.
+    # Register application blueprints.
     app.register_blueprint(usage_bp)
     app.register_blueprint(subscription_bp)
+    app.register_blueprint(access_bp)
 
     @app.route("/")
     def dashboard():
@@ -76,7 +79,9 @@ def create_app():
 
     @app.errorhandler(500)
     def internal_error(error):
-        app.logger.exception("VORTEX internal server error")
+        app.logger.exception(
+            "VORTEX internal server error"
+        )
 
         return jsonify({
             "status": "error",
