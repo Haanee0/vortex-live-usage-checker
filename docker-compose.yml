@@ -1,0 +1,30 @@
+services:
+  vortex:
+    build: .
+    container_name: vortex-live-usage-checker
+    restart: unless-stopped
+
+    ports:
+      - "5000:5000"
+
+    env_file:
+      - .env
+
+    environment:
+      DATABASE_PATH: /app/database/vortex_usage.db
+
+    volumes:
+      - vortex_database:/app/database
+
+    healthcheck:
+      test:
+        - CMD
+        - curl
+        - -f
+        - http://localhost:5000/api/health
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  vortex_database:
