@@ -1,5 +1,6 @@
 
 import hashlib
+import os
 import secrets
 import sqlite3
 import uuid
@@ -58,9 +59,27 @@ class AccessTokenStore:
         return value
 
     def _connect(self):
+        """
+        Connect to SQLite and automatically create
+        the database parent directory if missing.
+        """
+
+        database_path = os.path.abspath(
+            self.database_path
+        )
+
+        database_dir = os.path.dirname(
+            database_path
+        )
+
+        os.makedirs(
+            database_dir,
+            exist_ok=True
+        )
+
         connection = sqlite3.connect(
-            self.database_path,
-            timeout=15
+            database_path,
+            timeout=30
         )
 
         connection.row_factory = sqlite3.Row
@@ -113,7 +132,6 @@ class AccessTokenStore:
         Create a new direct-access token.
 
         Returns the raw token only once.
-        Store the returned URL securely on the application side.
         """
 
         customer_id = self._validate_identifier(
@@ -143,6 +161,7 @@ class AccessTokenStore:
             label = label.strip()[:100] or None
 
         raw_token = secrets.token_urlsafe(32)
+
         token_hash = self._hash_token(raw_token)
 
         token_id = str(uuid.uuid4())
@@ -204,7 +223,7 @@ class AccessTokenStore:
         """
         Validate a secret URL token.
 
-        Returns trusted server-side ownership metadata.
+        Returns trusted ownership metadata.
         Returns None for invalid, expired or revoked tokens.
         """
 
@@ -286,9 +305,6 @@ class AccessTokenStore:
     def revoke_token(self, token_id, customer_id):
         """
         Revoke a token belonging to the specified customer.
-
-        customer_id must come from trusted server-side ownership
-        data, never directly from an unauthenticated request.
         """
 
         token_id = self._validate_identifier(
@@ -325,7 +341,7 @@ class AccessTokenStore:
 
     def list_tokens(self, customer_id):
         """
-        List token metadata for a trusted customer ID.
+        List token metadata.
 
         Raw tokens and token hashes are never returned.
         """
@@ -352,7 +368,10 @@ class AccessTokenStore:
                 ORDER BY created_at DESC
             """, (customer_id,)).fetchall()
 
-            return [dict(row) for row in rows]
+            return [
+                dict(row)
+                for row in rows
+            ]
 
         finally:
             connection.close()
@@ -360,4 +379,4 @@ class AccessTokenStore:
 
 # Shared application instance.
 access_token_store = AccessTokenStore()
-          
+                  
