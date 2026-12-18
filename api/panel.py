@@ -1,10 +1,20 @@
-
 from flask import Blueprint, jsonify, request
 
 from core.access_tokens import access_token_store
 from core.subscription_store import subscription_store
 from core.panel_store import panel_store
 from core.client_mapping import client_mapping_store
+
+from core.security import validate_panel_url
+from core.xui_api import XUIClient, XUIError
+from core.xui_adapters import (
+    adapter_registry,
+    XUIAdapterError,
+    UnsupportedXUIVersion,
+    XUIAdapterDetectionError,
+)
+
+from config import Config
 
 
 panel_bp = Blueprint(
@@ -63,17 +73,59 @@ def _resolve_subscription(token):
     return token_data, subscription
 
 
+def _verify_panel(base_url, username, password):
+    """
+    Verify HTTPS panel connectivity, adapter detection
+    and authentication before saving credentials.
+    """
+
+    validated = validate_panel_url(base_url)
+
+    client = None
+
+    try:
+        client = XUIClient(
+            base_url=validated["url"],
+            username=username,
+            password=password,
+            timeout=Config.REQUEST_TIMEOUT,
+            allowed_hosts=[validated["hostname"]],
+        )
+
+        detection = adapter_registry.detect(client)
+
+        adapter = detection.get("adapter")
+
+        if adapter is None:
+            raise XUIAdapterDetectionError(
+                "No compatible adapter detected"
+            )
+
+        client.login(adapter)
+
+        if not client.authenticated:
+            raise XUIAdapterError(
+                "Panel authentication failed"
+            )
+
+        return {
+            "version": str(
+                client.version or detection.get("version", "unknown")
+            ),
+            "adapter": adapter.name,
+            "hostname": validated["hostname"],
+        }
+
+    finally:
+        if client is not None:
+            client.close()
+
+
 @panel_bp.route(
     "/connect/<string:token>",
     methods=["POST"],
 )
 def connect_panel(token):
-    """
-    Connect a customer's own 3X-UI panel.
-
-    The secret access token identifies the customer.
-    Panel credentials are encrypted before storage.
-    """
 
     resolved = _resolve_subscription(token)
 
@@ -84,6 +136,7 @@ def connect_panel(token):
         )
 
     token_data, subscription = resolved
+
     customer_id = token_data["customer_id"]
     subscription_id = subscription["id"]
 
@@ -148,7 +201,6 @@ def connect_panel(token):
     panel_id = None
 
     try:
-        # Prevent duplicate mappings for the same subscription.
         existing = client_mapping_store.get_mapping(
             subscription_id,
             customer_id,
@@ -160,7 +212,14 @@ def connect_panel(token):
                 409,
             )
 
-        # Store panel credentials encrypted.
+        # Verify panel before saving credentials.
+        verification = _verify_panel(
+            base_url.strip(),
+            username.strip(),
+            password,
+        )
+
+        # Save credentials using encrypted panel storage.
         panel = panel_store.create_panel(
             customer_id=customer_id,
             base_url=base_url.strip(),
@@ -172,7 +231,7 @@ def connect_panel(token):
 
         panel_id = panel["id"]
 
-        # Link the subscription to its selected panel client.
+        # Create customer-owned subscription mapping.
         client_mapping_store.create_mapping(
             customer_id=customer_id,
             subscription_id=subscription_id,
@@ -182,28 +241,50 @@ def connect_panel(token):
 
         return _response({
             "status": "success",
-            "message": "3X-UI panel saved successfully",
+            "message": "3X-UI panel verified and connected",
+
             "panel": {
                 "id": panel["id"],
                 "hostname": panel["hostname"],
                 "label": panel["label"],
                 "status": panel["status"],
+                "version": verification["version"],
+                "adapter": verification["adapter"],
             },
+
             "mapping": {
                 "subscription_id": subscription_id,
                 "client_connected": True,
             },
+
             "security": {
                 "credentials_encrypted": True,
                 "credentials_returned": False,
             },
         }, 201)
 
+    except UnsupportedXUIVersion:
+        return _error(
+            "This 3X-UI API version is not currently supported",
+            422,
+        )
+
+    except XUIAdapterDetectionError:
+        return _error(
+            "Unable to detect a compatible 3X-UI API",
+            422,
+        )
+
+    except (XUIAdapterError, XUIError):
+        return _error(
+            "Panel verification failed. Check panel credentials and API access.",
+            422,
+        )
+
     except ValueError as exc:
         return _error(str(exc), 400)
 
     except Exception:
-        # Remove a partially created panel if mapping failed.
         if panel_id:
             try:
                 panel_store.delete_panel(
@@ -216,5 +297,5 @@ def connect_panel(token):
         return _error(
             "Unable to save panel connection",
             500,
-      )
-      
+    )
+    
