@@ -5,6 +5,7 @@ on:
   push:
     branches:
       - main
+
   pull_request:
     branches:
       - main
@@ -16,8 +17,7 @@ permissions:
 
 jobs:
   test:
-    name: Python Security Tests
-
+    name: Python Unit Tests
     runs-on: ubuntu-latest
 
     steps:
@@ -28,17 +28,18 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+          cache: "pip"
+
+      - name: Upgrade pip
+        run: python -m pip install --upgrade pip
 
       - name: Install Dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
+        run: pip install -r requirements.txt
 
-      - name: Run Security Tests
+      - name: Run Unit Tests
         env:
-          SECRET_KEY: test-secret-key-for-ci
-          SUBSCRIPTION_ENCRYPTION_KEY: ""
-          PANEL_ENCRYPTION_KEY: ""
-        run: |
-          python -m unittest discover -s tests -v
-          
+          SECRET_KEY: test-secret-key
+          SUBSCRIPTION_ENCRYPTION_KEY: ${{ secrets.SUBSCRIPTION_ENCRYPTION_KEY }}
+          PANEL_ENCRYPTION_KEY: ${{ secrets.PANEL_ENCRYPTION_KEY }}
+        run: python -m unittest discover -s tests -v
+        
