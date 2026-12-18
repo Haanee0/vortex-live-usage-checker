@@ -19,14 +19,11 @@ def decode_subscription(data):
     if not data:
         return ""
 
-    # Already decoded configuration links
-    if any(
-        scheme in data.lower()
-        for scheme in SUPPORTED_SCHEMES
-    ):
+    # Already decoded links, including unsupported URI schemes.
+    if "://" in data:
         return data
 
-    # Try standard Base64 decoding
+    # Try standard Base64 decoding.
     try:
         padded = data + "=" * (-len(data) % 4)
 
