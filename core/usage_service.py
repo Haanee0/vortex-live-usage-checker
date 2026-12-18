@@ -426,4 +426,9 @@ class UsageService:
 # Shared service instance.
 # The trusted client resolver will be connected later.
 usage_service = UsageService()
+from core.client_mapping import client_mapping_store
+
+usage_service = UsageService(
+    client_resolver=client_mapping_store.resolve_client
+)
       
