@@ -1,3 +1,4 @@
+
 import os
 from dotenv import load_dotenv
 
@@ -30,5 +31,11 @@ class Config:
         "@VORTEX_VPN_AD"
     )
 
+    # HTTP request timeout in seconds.
+    REQUEST_TIMEOUT = int(
+        os.getenv("REQUEST_TIMEOUT", "15")
+    )
+
     REFRESH_INTERVAL = 3
     HISTORY_HOURS = 24
+    
