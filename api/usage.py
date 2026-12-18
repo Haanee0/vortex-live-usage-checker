@@ -1,151 +1,168 @@
 
-from flask import Blueprint, jsonify, request, session
+from flask import Blueprint, jsonify, request
 
-from core.live_monitor import live_monitor
-from core.traffic_history import traffic_history
+from core.usage_service import (
+    usage_service,
+    UsageAccessDenied,
+    UsageConnectionError,
+    UsageServiceError,
+)
 
 
-usage_bp = Blueprint("usage", __name__, url_prefix="/api/usage")
+usage_bp = Blueprint(
+    "usage",
+    __name__,
+    url_prefix="/api/usage",
+)
 
 
-def authenticated_customer():
+def _json_response(data, status=200):
+    response = jsonify(data)
+    response.status_code = status
+
+    response.headers["Cache-Control"] = (
+        "no-store, no-cache, must-revalidate, max-age=0"
+    )
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+
+    return response
+
+
+def _error(message, status):
+    return _json_response({
+        "status": "error",
+        "message": message,
+    }, status)
+
+
+def _validate_token(token):
+    if (
+        not isinstance(token, str)
+        or not token
+        or len(token) > 256
+    ):
+        return False
+
+    return True
+
+
+@usage_bp.route(
+    "/<string:token>/live",
+    methods=["GET"],
+)
+def live_usage(token):
     """
-    Get customer identity from the server-side session.
+    Retrieve live traffic using a secret access token.
 
-    Never trust customer IDs supplied by browser requests.
+    No login or customer ID is required.
+    Customer ownership is resolved by UsageService.
     """
 
-    customer_id = session.get("customer_id")
-
-    if not customer_id:
-        return None
-
-    return str(customer_id)
-
-
-def require_customer():
-    customer_id = authenticated_customer()
-
-    if not customer_id:
-        return None, (
-            jsonify({
-                "status": "error",
-                "message": "Authentication required",
-            }),
-            401,
+    if not _validate_token(token):
+        return _error(
+            "Invalid access link",
+            404,
         )
 
-    return customer_id, None
+    try:
+        result = usage_service.get_live_usage(token)
+
+        return _json_response(result)
+
+    except UsageAccessDenied:
+        return _error(
+            "Access link is invalid, expired or revoked",
+            404,
+        )
+
+    except UsageConnectionError as exc:
+        return _error(
+            str(exc),
+            503,
+        )
+
+    except UsageServiceError:
+        return _error(
+            "Unable to retrieve usage information",
+            503,
+        )
+
+    except Exception:
+        return _error(
+            "Internal usage service error",
+            500,
+        )
 
 
-@usage_bp.route("/live", methods=["GET"])
-def live_usage():
-    customer_id, error = require_customer()
+@usage_bp.route(
+    "/<string:token>/history",
+    methods=["GET"],
+)
+def usage_history(token):
+    """
+    Retrieve traffic history using a secret access token.
 
-    if error:
-        return error
+    Customer, panel and client ownership are verified
+    inside the usage service.
+    """
 
-    panel_id = request.args.get("panel_id", "").strip()
-    client_id = request.args.get("client_id", "").strip()
+    if not _validate_token(token):
+        return _error(
+            "Invalid access link",
+            404,
+        )
 
-    if not panel_id or not client_id:
-        return jsonify({
-            "status": "error",
-            "message": "Panel ID and client ID are required",
-        }), 400
-
-    # The panel/client ownership must be verified against
-    # the authenticated customer's database records before
-    # returning any usage information.
-    #
-    # Ownership verification will be connected when the
-    # customer/panel database module is implemented.
-
-    result = live_monitor.get_latest(
-        f"{customer_id}:{panel_id}:{client_id}"
+    raw_hours = request.args.get(
+        "hours",
+        "24",
     )
-
-    if result is None:
-        return jsonify({
-            "status": "success",
-            "available": False,
-            "message": "No live traffic data available",
-        })
-
-    return jsonify({
-        "status": "success",
-        "available": True,
-        "data": result,
-    })
-
-
-@usage_bp.route("/history", methods=["GET"])
-def usage_history():
-    customer_id, error = require_customer()
-
-    if error:
-        return error
-
-    panel_id = request.args.get("panel_id", "").strip()
-    client_id = request.args.get("client_id", "").strip()
-
-    if not panel_id or not client_id:
-        return jsonify({
-            "status": "error",
-            "message": "Panel ID and client ID are required",
-        }), 400
 
     try:
-        hours = int(request.args.get("hours", 24))
-        limit = int(request.args.get("limit", 1000))
+        hours = int(raw_hours)
 
     except (ValueError, TypeError):
-        return jsonify({
-            "status": "error",
-            "message": "Invalid history parameters",
-        }), 400
+        return _error(
+            "Invalid history period",
+            400,
+        )
 
-    records = traffic_history.get_history(
-        customer_id=customer_id,
-        panel_id=panel_id,
-        client_id=client_id,
-        hours=hours,
-        limit=limit,
-    )
+    if not 1 <= hours <= 168:
+        return _error(
+            "History period must be between 1 and 168 hours",
+            400,
+        )
 
-    return jsonify({
-        "status": "success",
-        "customer_id": customer_id,
-        "panel_id": panel_id,
-        "client_id": client_id,
-        "hours": max(1, min(hours, 720)),
-        "records": records,
-        "total_records": len(records),
-    })
+    try:
+        result = usage_service.get_usage_history(
+            token=token,
+            hours=hours,
+        )
 
+        return _json_response(result)
 
-@usage_bp.route("/summary", methods=["GET"])
-def usage_summary():
-    customer_id, error = require_customer()
+    except UsageAccessDenied:
+        return _error(
+            "Access link is invalid, expired or revoked",
+            404,
+        )
 
-    if error:
-        return error
+    except ValueError as exc:
+        return _error(
+            str(exc),
+            400,
+        )
 
-    panel_id = request.args.get("panel_id", "").strip()
-    client_id = request.args.get("client_id", "").strip()
+    except UsageServiceError:
+        return _error(
+            "Unable to retrieve usage history",
+            503,
+        )
 
-    if not panel_id or not client_id:
-        return jsonify({
-            "status": "error",
-            "message": "Panel ID and client ID are required",
-        }), 400
-
-    result = live_monitor.get_summary(
-        f"{customer_id}:{panel_id}:{client_id}"
-    )
-
-    return jsonify({
-        "status": "success",
-        "data": result,
-    })
-  
+    except Exception:
+        return _error(
+            "Internal usage service error",
+            500,
+        )
+        
